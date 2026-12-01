@@ -1,4 +1,5 @@
 import { SearchError } from '../transport.js';
+import type { RetryConfig } from '../types.js';
 
 /** Public web-app bearer, shipped in every X bundle. Not a secret; the cookies are. */
 export const WEB_BEARER =
@@ -58,6 +59,13 @@ export function apiHeaders(credentials: SessionCredential): Record<string, strin
 
 export function requestSignal(signal: AbortSignal, timeoutMs: number): AbortSignal {
   return AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+}
+
+/** Delay before one retry: exponential from the policy, jittered, never above its maximum. */
+export function backoff(retry: RetryConfig, attempt: number): number {
+  const base = Math.max(0, retry.initialDelayMs) * 2 ** Math.max(0, attempt - 1);
+  const jittered = base * (0.8 + Math.random() * 0.4);
+  return Math.max(0, Math.min(retry.maxDelayMs, jittered));
 }
 
 /** Action text every maintenance failure carries, so the user knows a code change is needed. */

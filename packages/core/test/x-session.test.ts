@@ -43,23 +43,29 @@ const graphqlBody = (ids: string[]) => ({
 
 type Call = { url: string; headers: Record<string, string> };
 
-function mockRouter(handler: (call: Call) => { status?: number; body?: unknown; text?: string }) {
+function mockRouter(handler: (call: Call) => { status?: number; body?: unknown; text?: string; url?: string }) {
   const calls: Call[] = [];
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof URL ? input : input instanceof Request ? input.url : input);
     const headers = (init?.headers ?? {}) as Record<string, string>;
     calls.push({ url, headers });
     const out = handler({ url, headers });
-    return new Response(out.text ?? JSON.stringify(out.body ?? {}), { status: out.status ?? 200 });
+    const response = new Response(out.text ?? JSON.stringify(out.body ?? {}), { status: out.status ?? 200 });
+    // A followed redirect changes the response URL, which is what tells a sign-in page apart.
+    if (out.url) Object.defineProperty(response, 'url', { value: out.url });
+    return response;
   }) as unknown as typeof fetch;
   return { fetcher, calls };
 }
 
-const ctx = (fetcher: typeof fetch) => ({
+const retry = { enabled: true, statuses: [500, 502, 503, 504], maxRetries: 2, initialDelayMs: 1, maxDelayMs: 2, networkErrors: true, timeouts: false };
+
+const ctx = (fetcher: typeof fetch, extra: Record<string, unknown> = {}) => ({
   credentials: { authToken: 'secret-auth', ct0: 'secret-ct0' },
   signal: new AbortController().signal,
   timeoutMs: 5000,
   fetch: fetcher,
+  ...extra,
 });
 
 test('the search page literal is converted into usable variables', () => {
@@ -163,6 +169,102 @@ test('a page without the operation reports a migration, not a session problem', 
     assert.ok(error instanceof SearchError);
     assert.equal(error.kind, 'protocol');
     assert.match(error.message, /SearchByRawQuery/);
+    return true;
+  });
+});
+
+// X renames its front-end operations; the page states the live name, so the adapter must follow it
+// instead of hard-coding one and reporting a false "needs maintenance" failure.
+const RENAMED_HTML = `<!doctype html><script data-tsr-stream-part>
+self.$R[3]={searchQuery:$R[4]={id:"NewQueryId0001",name:"SearchTimelineByRawQuery",variables:$R[5]={rawQuery:"hello world",product:"Latest",querySource:"typed_query",count:20,cursor:null,withMediaGridTweet:!1}}}
+</script>`;
+
+// The persisted-query serialization names the operation in a separate field.
+const PERSISTED_HTML = `<!doctype html><script>
+self.__PAYLOAD={"queryId":"Persisted0001","operationName":"SearchByRawQuery","variables":{rawQuery:"x",product:"Latest",count:20,cursor:null}}
+</script>`;
+
+test('a renamed search operation is followed instead of hard-coded', async () => {
+  resetXSessionState();
+  const { fetcher, calls } = mockRouter(({ url }) => (url.includes('/search?') ? { text: RENAMED_HTML } : { body: graphqlBody(['301']) }));
+  const sources = await searchXSession({ query: 'hello world', maxResults: 5 }, ctx(fetcher));
+  assert.equal(sources.length, 1);
+  assert.match(calls[1]!.url, /\/NewQueryId0001\/SearchTimelineByRawQuery\?variables=/);
+  const variables = JSON.parse(decodeURIComponent(calls[1]!.url.split('variables=')[1] ?? '')) as Record<string, unknown>;
+  assert.equal(variables.rawQuery, 'hello world');
+  assert.equal(variables.withMediaGridTweet, false);
+});
+
+test('the persisted-query serialization is mined with its operation name', () => {
+  const operation = findSearchOperation(PERSISTED_HTML);
+  assert.ok(operation);
+  assert.equal(operation!.name, 'SearchByRawQuery');
+  assert.equal(operation!.queryId, 'Persisted0001');
+  assert.equal(operation!.variables.rawQuery, 'x');
+});
+
+test('a server fault on the search page is retried inside the same session', async () => {
+  resetXSessionState();
+  let pageReads = 0;
+  const { fetcher, calls } = mockRouter(({ url }) => {
+    if (!url.includes('/search?')) return { body: graphqlBody(['1', '2']) };
+    pageReads += 1;
+    return pageReads === 1 ? { status: 500 } : { text: SEARCH_HTML };
+  });
+  const sources = await searchXSession({ query: 'hello world', maxResults: 5 }, ctx(fetcher, { retry }));
+  assert.equal(sources.length, 2);
+  assert.equal(pageReads, 2, 'one retry after the 500');
+  assert.equal(calls.filter(call => call.url.includes('SearchByRawQuery')).length, 1);
+});
+
+test('a server fault on the graphql read is retried inside the same session', async () => {
+  resetXSessionState();
+  let reads = 0;
+  const { fetcher } = mockRouter(({ url }) => {
+    if (url.includes('/search?')) return { text: SEARCH_HTML };
+    reads += 1;
+    return reads === 1 ? { status: 502 } : { body: graphqlBody(['7']) };
+  });
+  const sources = await searchXSession({ query: 'hello world', maxResults: 5 }, ctx(fetcher, { retry }));
+  assert.equal(sources.length, 1);
+  assert.equal(reads, 2);
+});
+
+test('an unflagged page fault is not retried when no retry policy is passed', async () => {
+  resetXSessionState();
+  let pageReads = 0;
+  const { fetcher } = mockRouter(() => { pageReads += 1; return { status: 500 }; });
+  await assert.rejects(searchXSession({ query: 'q', maxResults: 5 }, ctx(fetcher)), (error: unknown) => {
+    assert.ok(error instanceof SearchError);
+    assert.equal(error.kind, 'http');
+    assert.equal(error.status, 500);
+    return true;
+  });
+  assert.equal(pageReads, 1);
+});
+
+test('a redirect into the sign-in flow is reported as an expired session', async () => {
+  resetXSessionState();
+  const { fetcher } = mockRouter(() => ({
+    text: '<html><body>sign in</body></html>',
+    url: 'https://x.com/i/jf/onboarding/web?redirect_after_login=%2Fsearch&mode=login',
+  }));
+  await assert.rejects(searchXSession({ query: 'q', maxResults: 5 }, ctx(fetcher)), (error: unknown) => {
+    assert.ok(error instanceof SearchError);
+    assert.equal(error.kind, 'authentication');
+    assert.match(error.message, /sign-in flow/);
+    return true;
+  });
+});
+
+test('a bot check is not reported as a renamed operation', async () => {
+  resetXSessionState();
+  const { fetcher } = mockRouter(() => ({ text: '<html><title>Just a moment...</title><div id="cf-chl-widget"></div></html>' }));
+  await assert.rejects(searchXSession({ query: 'q', maxResults: 5 }, ctx(fetcher)), (error: unknown) => {
+    assert.ok(error instanceof SearchError);
+    assert.equal(error.kind, 'protocol');
+    assert.match(error.message, /bot check/);
+    assert.doesNotMatch(error.message, /maintainer/i);
     return true;
   });
 });

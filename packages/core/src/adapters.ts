@@ -98,7 +98,7 @@ export async function runAdapter(id:string,i:AdapterInput,t:TransportOptions):Pr
     // The X adapters own their HTTP calls, so reserve the attempt budget here.
     await t.beforeAttempt();t.onAttempt();
     const postsPerSearch=Number(o.postsPerSearch??0);
-    return {sources:await searchX({query:i.query,maxResults:i.maxResults},{mode:b.mode==='key'?'key':'session',credentials,signal:t.signal,timeoutMs:b.timeoutMs,postsPerSearch:postsPerSearch>0?postsPerSearch:undefined,fetch:t.fetch})};
+    return {sources:await searchX({query:i.query,maxResults:i.maxResults},{mode:b.mode==='key'?'key':'session',credentials,signal:t.signal,timeoutMs:b.timeoutMs,postsPerSearch:postsPerSearch>0?postsPerSearch:undefined,fetch:t.fetch,retry:t.retry})};
   }
   if(id==='reddit'){
     let credentials:RedditCredentials={};

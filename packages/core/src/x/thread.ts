@@ -10,7 +10,7 @@ import {
   requestSignal,
   type SessionCredential,
 } from './auth.js';
-import { SearchOperationCache, statusUrl, type DiscoveryTransport } from './discovery.js';
+import { SearchOperationCache, statusUrl, type DiscoveryTarget, type DiscoveryTransport } from './discovery.js';
 import { parseThread, type XReply, type XThreadPost } from './parse.js';
 
 export interface XThreadContext {
@@ -54,7 +54,7 @@ export async function fetchXThread(
     timeoutMs: ctx.timeoutMs,
     ...(ctx.fetch ? { fetchImpl: ctx.fetch } : {}),
   };
-  const target = { pageUrl: statusUrl(`https://x.com/i/web/status/${id}`), operationName: THREAD_OPERATION };
+  const target: DiscoveryTarget = { kind: 'named', pageUrl: statusUrl(`https://x.com/i/web/status/${id}`), operationName: THREAD_OPERATION };
   const limit = Math.max(1, Math.min(input.limit, MAX_REPLIES));
   let operation = await operations.get(transport, target);
   let body = await readThread(transport, operation, id, ctx);

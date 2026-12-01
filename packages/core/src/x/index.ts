@@ -1,4 +1,4 @@
-import type { Source } from '../types.js';
+import type { RetryConfig, Source } from '../types.js';
 import { SearchError } from '../transport.js';
 import { searchXOfficial } from './official.js';
 import { searchXSession, type SessionCredential } from './session.js';
@@ -15,6 +15,8 @@ export interface XContext {
   /** Cap on posts read per search; billing is per post in official mode. */
   postsPerSearch?: number;
   fetch?: typeof fetch;
+  /** Retry policy for the session read; the official API keeps the shared transport policy. */
+  retry?: RetryConfig;
 }
 
 /**
@@ -52,5 +54,5 @@ export async function searchX(input: { query: string; maxResults: number }, ctx:
   }
   const { authToken, ct0, lang } = ctx.credentials;
   if (!authToken || !ct0) throw new SearchError('configuration', 'X session mode needs authToken and ct0 from the user\'s signed-in X browser session.');
-  return searchXSession(input, { credentials: { authToken, ct0, lang }, signal: ctx.signal, timeoutMs: ctx.timeoutMs, fetch: ctx.fetch });
+  return searchXSession(input, { credentials: { authToken, ct0, lang }, signal: ctx.signal, timeoutMs: ctx.timeoutMs, fetch: ctx.fetch, retry: ctx.retry });
 }

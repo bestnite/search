@@ -1,5 +1,5 @@
-import type { Source } from '../types.js';
-import { SearchError } from '../transport.js';
+import type { RetryConfig, Source } from '../types.js';
+import { SearchError, delay } from '../transport.js';
 import {
   DEFAULT_LANG,
   GRAPHQL_BASE,
@@ -8,11 +8,12 @@ import {
   type SessionCredential,
   apiHeaders,
   authFailure,
+  backoff,
   mapThrown,
   requireCredentials,
   requestSignal,
 } from './auth.js';
-import { OPERATION_NAME, SearchOperationCache, type DiscoveryTransport } from './discovery.js';
+import { PREFERRED_OPERATION_NAME, SearchOperationCache, type DiscoveryTarget, type DiscoveryTransport, type SearchOperation } from './discovery.js';
 import { parseInstructions, toSource } from './parse.js';
 
 export type { SessionCredential };
@@ -22,6 +23,8 @@ export interface SessionContext {
   signal: AbortSignal;
   timeoutMs: number;
   fetch?: typeof fetch;
+  /** Shared retry policy; absent means one attempt per request. */
+  retry?: RetryConfig;
 }
 
 export const SEARCH_PAGE_SIZE = 20;
@@ -38,9 +41,10 @@ export function resetXSessionState(): void {
 /**
  * Search posts through the same operation the web app uses.
  *
- * Two requests: the search page (which carries the current query id and its variable
- * template), then the GraphQL read. The query id changes with a deploy, so a 404 on the
- * read triggers one rediscovery and one retry, and nothing else is retried.
+ * Two requests: the search page (which carries the current operation name, query id and
+ * variable template), then the GraphQL read. The page decides the name and the id, so a
+ * rename or a deploy costs a rediscovery, not a code change; a 404 on the read triggers one
+ * rediscovery and one retry, and a 5xx is retried within the same session.
  */
 export async function searchXSession(input: { query: string; maxResults: number }, ctx: SessionContext): Promise<Source[]> {
   requireCredentials(ctx.credentials);
@@ -49,24 +53,57 @@ export async function searchXSession(input: { query: string; maxResults: number 
     signal: ctx.signal,
     timeoutMs: ctx.timeoutMs,
     ...(ctx.fetch ? { fetchImpl: ctx.fetch } : {}),
+    ...(ctx.retry ? { retry: ctx.retry } : {}),
   };
   const limit = Math.min(input.maxResults, MAX_POSTS_PER_REQUEST);
-  const target = { pageUrl: `${SEARCH_PAGE}?q=${encodeURIComponent(input.query)}&src=typed_query&f=live`, operationName: OPERATION_NAME };
+  const target: DiscoveryTarget = { kind: 'search', pageUrl: `${SEARCH_PAGE}?q=${encodeURIComponent(input.query)}&src=typed_query&f=live` };
   let operation = await operations.get(transport, target);
-  let body = await read(transport, operation, input.query, limit, ctx);
+  let body = await readWithRetry(transport, operation, input.query, limit, ctx);
   if (body === 'stale') {
     operation = await operations.get(transport, target, true);
-    body = await read(transport, operation, input.query, limit, ctx);
+    body = await readWithRetry(transport, operation, input.query, limit, ctx);
     if (body === 'stale') {
-      throw new SearchError('protocol', `X rejected the ${OPERATION_NAME} query id twice in a row after rediscovery. ${MAINTAINER_ACTION}`);
+      throw new SearchError('protocol', `X rejected the ${describe(operation)} query id twice in a row after rediscovery. ${MAINTAINER_ACTION}`);
     }
   }
   return parseInstructions(body, limit).map(toSource);
 }
 
+/** Name the operation the page actually served, so the message matches what X calls it. */
+function describe(operation: SearchOperation): string {
+  return operation.name === PREFERRED_OPERATION_NAME ? operation.name : `${operation.name} (formerly ${PREFERRED_OPERATION_NAME})`;
+}
+
+/**
+ * One GraphQL read, retried only on server-side faults. The same operation, variables and
+ * session are reused, so a retry cannot switch mode or endpoint.
+ */
+async function readWithRetry(
+  transport: DiscoveryTransport,
+  operation: SearchOperation,
+  query: string,
+  limit: number,
+  ctx: SessionContext,
+): Promise<Record<string, unknown> | 'stale'> {
+  const retry = ctx.retry;
+  const attempts = retry?.enabled ? retry.maxRetries + 1 : 1;
+  const transient = (status: number | undefined): boolean =>
+    status !== undefined && status >= 500 && retry?.statuses.includes(status) === true;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await read(transport, operation, query, limit, ctx);
+    } catch (error) {
+      if (!(error instanceof SearchError) || attempt >= attempts) throw error;
+      const retryable = transient(error.status) || (error.kind === 'network' && retry?.networkErrors === true);
+      if (!retryable) throw error;
+      await delay(backoff(retry!, attempt), ctx.signal);
+    }
+  }
+}
+
 async function read(
   transport: DiscoveryTransport,
-  operation: { queryId: string; variables: Record<string, unknown> },
+  operation: SearchOperation,
   query: string,
   limit: number,
   ctx: SessionContext,
@@ -81,7 +118,7 @@ async function read(
     product: 'Latest',
     querySource: 'typed_query',
   };
-  const url = `${GRAPHQL_BASE}/${operation.queryId}/${OPERATION_NAME}?variables=${encodeURIComponent(JSON.stringify(variables))}`;
+  const url = `${GRAPHQL_BASE}/${operation.queryId}/${operation.name}?variables=${encodeURIComponent(JSON.stringify(variables))}`;
   const fetcher = ctx.fetch ?? fetch;
   let response: Response;
   try {
@@ -113,7 +150,7 @@ async function read(
   const errors = body.errors;
   if (Array.isArray(errors) && errors.length > 0 && !body.data) {
     // A validation failure means the mined variables no longer match the operation.
-    throw new SearchError('protocol', `X rejected the ${OPERATION_NAME} variables (${describeErrors(errors)}). ${MAINTAINER_ACTION}`);
+    throw new SearchError('protocol', `X rejected the ${operation.name} variables (${describeErrors(errors)}). ${MAINTAINER_ACTION}`);
   }
   return body;
 }

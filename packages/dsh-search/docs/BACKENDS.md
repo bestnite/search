@@ -291,7 +291,7 @@ Two access modes, chosen explicitly; neither falls back to the other.
 
 | Access mode | Credential | Transport | Cost |
 | --- | --- | --- | --- |
-| `session` (default) | `{authToken, ct0}` — the cookies of a signed-in X browser session | `x.com/i/api/graphql/<queryId>/SearchTimeline` with `x-client-transaction-id` signing | No fee; bounded by the account's own rate limits |
+| `session` (default) | `{authToken, ct0}` — the cookies of a signed-in X browser session | `x.com/i/api/graphql/<queryId>/<operation>`, both mined from the served search page | No fee; bounded by the account's own rate limits |
 | `key` | `{bearerToken}` — an app-only bearer token from the X developer console | `api.x.com/2/tweets/search/recent` | Pay per post read, about $0.005 each; the `postsPerSearch` option (default 10) bounds it |
 
 X defaults to `session` because it needs no developer app or billing set-up.
@@ -300,7 +300,9 @@ Facts that shape the design:
 
 - The official endpoint rejects `max_results` below 10 and above 100, so the request is always clamped into that window and the caller's `postsPerSearch` cap is applied again to the returned rows. Asking for 3 posts still reads 10 and still costs 10.
 - Recent search only covers roughly the last 7 days. There is no archive access on this tier.
-- `session` mode follows the front end X actually serves now. Since 2026-11 the web app is `x-web`, which runs search server-side and streams the operation into the search page as `{id, name: SearchByRawQuery, variables: {…}}`. The adapter reads that pair out of the document, then calls `GET /i/api/graphql/<queryId>/SearchByRawQuery?variables=…` with the cookies, the public bearer and `x-csrf-token`. No transaction-id signing is involved any more, and none of the old `responsive-web` bundle crawling survives.
+- `session` mode follows the front end X actually serves now. Since 2026-11 the web app is `x-web`, which runs search server-side and streams the operation into the search page as `{id, name, variables: {…}}`. The adapter reads that record out of the document and calls `GET /i/api/graphql/<queryId>/<name>?variables=…` with the cookies, the public bearer and `x-csrf-token`. No transaction-id signing is involved any more, and none of the old `responsive-web` bundle crawling survives.
+- The operation is not hard-coded. X has already renamed it once (`SearchTimeline` → `SearchByRawQuery`), so discovery keys on the variable signature a search read carries (`rawQuery`) and takes the name the page states; the known names are only a fallback, and three serializations are accepted (`{id,name,variables}`, a persisted-query `{queryId,operationName,variables}` record, and the keyed `key:"<id>{…}"` literal). A rename and a new query id therefore cost a rediscovery, not a code change.
+- Every search page read reuses the cached operation for ten minutes. A 404 on the read means a stale query id: rediscovered once, retried once, then reported. A 5xx is a server fault, retried inside the same session with the shared retry policy (never a mode, endpoint or credential switch); a redirect into X's sign-in flow and a signed-out shell both report `authentication`, and a 200 bot check reports `protocol` naming the check instead of claiming the adapter needs maintenance.
 - The variable template is reused verbatim because it carries X's `__relay_internal__pv__*` switches; sending only `features` answers `422 GRAPHQL_VALIDATION_FAILED`. The query id changes with each deploy, so it is cached for ten minutes and rediscovered once on a 404 before the call is reported as broken.
 - The tweet shape moved too: the body is `details.full_text` (long posts still use `note_tweet`), the timestamp is `details.created_at_ms`, and engagement counts sit under `counts`. Fields are located structurally rather than by a fixed path, because X moves them between releases.
 - Both modes surface credentials only as field names in error messages; tokens, cookies and upstream response bodies never appear in output.
@@ -390,6 +392,8 @@ The tool itself is switchable: with `tools.webSearchPlus` off the plugin does no
 
 ### X session search verification (2026-11-17, live)
 
-With a real signed-in session, the adapter returned 8 posts for `deepseek harness`, each with a working `x.com/<handle>/status/<id>` link, a snippet and an ISO timestamp, in one page read plus one GraphQL read. Two failure modes were reproduced deliberately: rejected cookies answer `authentication` (the page comes back signed out), and a page without the embedded operation answers `protocol` naming `SearchByRawQuery` and the maintainer action.
+With a real signed-in session, the adapter returned 8 posts for `deepseek harness`, each with a working `x.com/<handle>/status/<id>` link, a snippet and an ISO timestamp, in one page read plus one GraphQL read. Two failure modes were reproduced deliberately: rejected cookies answer `authentication` (the page comes back signed out), and a page without the embedded operation answers `protocol` naming the accepted shapes and the maintainer action.
+
+Re-verified 2026-12-01 (live): the stored session still served `SearchByRawQuery` (query id `a06b0B7…`, 15 variables), but x.com answered HTTP 500 on roughly half of the search-page reads and on some GraphQL reads while the same request succeeded moments later. That is what the earlier diagnostic reported as a removed operation; the retry above exists because of it, and a burst of five searches then returned posts instead of failing.
 
 The reverse-engineering that this replaced — the `x-client-transaction-id` generator and the `responsive-web` operations crawler — is gone; it was ~660 lines plus a signing test suite that no longer matched the live service.
