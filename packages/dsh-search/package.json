@@ -47,7 +47,7 @@
     "check": "npm run typecheck && npm test && npm run build"
   },
   "engines": {
-    "dsh": "^0.2.2-rc.4",
+    "dsh": ">=0.2.2-rc.4",
     "node": ">=22"
   },
   "dependencies": {
