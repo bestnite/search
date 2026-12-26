@@ -6,38 +6,50 @@ import {
   FETCH_FAILURE_KINDS,
   FETCH_ROUTE_KINDS,
 } from '@nite07/search-core';
+import { TABS, TAB_LABELS } from '../ui/tabs.js';
 
 /**
- * The page is one HTML file with two language tables in it, so its structure can only be checked by
- * reading that file. These assertions pin the two things that broke before: a two-tab layout that put
- * unrelated settings on one page, and labels that were asked for but never written, which showed the
- * reader raw keys like `failure.unsupported-content`.
+ * The page is a bundled React app now. These assertions keep the same guarantees the old
+ * single-file page pinned: six distinct subjects, one Chinese label table, a label for every
+ * route/condition/failure kind, a guarded section render, and only real readiness fields read
+ * from the fetch provider.
  */
-const page = await readFile(new URL('../src/ui/page.html', import.meta.url), 'utf8');
+const textSource = await readFile(new URL('../ui/text.ts', import.meta.url), 'utf8');
+const appSource = await readFile(new URL('../ui/App.tsx', import.meta.url), 'utf8');
+const fetchSource = await readFile(new URL('../ui/sections/Fetch.tsx', import.meta.url), 'utf8');
+const backendsSource = await readFile(new URL('../ui/sections/Backends.tsx', import.meta.url), 'utf8');
 
 /** How many times this label is defined: a bare `key:` or a quoted `'key':`, exactly once now. */
-function definitions(key: string): number {
+function definitions(key: string, source = textSource): number {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const quoted = page.match(new RegExp(`'${escaped}':`, 'g')) ?? [];
+  const quoted = source.match(new RegExp(`'${escaped}':`, 'g')) ?? [];
   // A bare definition is `key:` not preceded by a quote, so `t('key')` and `'key'` values do not count.
-  const bare = page.match(new RegExp(`(?<![\\w'"])${escaped}:`, 'g')) ?? [];
+  const bare = source.match(new RegExp(`(?<![\\w'"])${escaped}:`, 'g')) ?? [];
   return quoted.length + bare.length;
 }
 
 test('the settings page is split into the same six subjects as the plugin page', () => {
+  assert.deepEqual(TABS, ['behavior', 'reliability', 'diagnostics', 'backends', 'browser', 'fetch']);
   for (const key of ['tabBehavior', 'tabReliability', 'tabDiagnostics', 'tabBackends', 'tabBrowser', 'tabFetch']) {
     assert.equal(definitions(key), 1, `${key} is labelled once, in Chinese`);
   }
-  assert.match(page, /const TABS = \['behavior', 'reliability', 'diagnostics', 'backends', 'browser', 'fetch'\]/, 'the tab order is declared once');
-  assert.match(page, /behavior: behaviorSection/, 'each tab has its own section');
+  for (const id of TABS) {
+    const key = TAB_LABELS[id];
+    assert.equal(definitions(key), 1, `${id} maps to one label key`);
+  }
+  const expectedSections = ['Behavior', 'Reliability', 'Diagnostics', 'Backends', 'Browser', 'Fetch'];
+  for (const name of expectedSections) {
+    assert.match(appSource, new RegExp(`${name}Section`), `${name} has its own section component`);
+  }
+  assert.match(appSource, /const SECTION_COMPONENTS: Record<SectionId, ComponentType> = \{/, 'each tab maps to a section component');
   for (const help of ['helpBehavior', 'helpReliability', 'helpDiagnostics', 'helpBackends', 'helpBrowser', 'helpFetch']) {
     assert.equal(definitions(help), 1, `${help} explains the tab`);
   }
 });
 
 test('the retired two-tab layout leaves no trace', () => {
-  assert.doesNotMatch(page, /tabSearch/, 'the old search tab label is gone');
-  assert.doesNotMatch(page, /function overview\(/, 'the page-long overview is gone');
+  assert.doesNotMatch(textSource, /tabSearch/, 'the old search tab label is gone');
+  assert.doesNotMatch(fetchSource, /function overview\(/, 'the page-long overview is gone');
 });
 
 test('every route, condition and failure kind the core defines has a label', () => {
@@ -52,7 +64,11 @@ test('every route, condition and failure kind the core defines has a label', () 
 test('the search timeout and the fetch deadline no longer share one label', () => {
   assert.equal(definitions('overallTimeout'), 1, 'the search timeout keeps its own key');
   assert.equal(definitions('fetchOverallTimeout'), 1, 'the fetch deadline has its own');
-  assert.match(page, /pageFetch\.overallTimeoutMs', type: 'number', label: t\('fetchOverallTimeout'\)/, 'and the fetch field uses it');
+  assert.match(
+    fetchSource,
+    /path="pageFetch\.overallTimeoutMs"\s+label=\{t\('fetchOverallTimeout'\)\}/,
+    'and the fetch field uses it',
+  );
 });
 
 /**
@@ -62,19 +78,20 @@ test('the search timeout and the fetch deadline no longer share one label', () =
  */
 test('the fetch provider panel reads only fields the readiness entry actually has', () => {
   const allowed = new Set(['id', 'title', 'serves', 'modes', 'endpoint', 'credentialRequired', 'credentialConfigured']);
-  const read = [...page.matchAll(/\bprovider\.([A-Za-z]+)/g)].map(match => match[1]!);
+  const read = [...fetchSource.matchAll(/\bprovider\.([A-Za-z]+)/g)].map(match => match[1]!);
   assert.ok(read.length >= 5, 'the page still reads a provider');
   for (const field of new Set(read)) assert.ok(allowed.has(field), `provider.${field} is not part of the readiness entry`);
 });
 
 test('a section that throws is reported instead of silently keeping the previous tab', () => {
-  assert.match(page, /catch \(error\) \{\s*\n\s*const message = error instanceof Error/, 'the section render is guarded');
+  assert.match(appSource, /static getDerivedStateFromError\(error: Error\)/, 'the section render is guarded');
+  assert.match(appSource, /this\.state\.error/, 'the boundary renders the failure');
   assert.equal(definitions('sectionFailed'), 1, 'and says so on the page');
 });
 
 test('the page carries no second language', () => {
-  assert.match(page, /^const TEXT = \{$/m, 'the strings live in one table');
-  assert.doesNotMatch(page, /^\s{2}en: \{$/m, 'there is no English table');
-  assert.doesNotMatch(page, /id="lang"/, 'there is no language switch');
-  assert.doesNotMatch(page, /state\.lang/, 'and no language state to read');
+  assert.match(textSource, /^export const TEXT: Record<string, any> = \{$/m, 'the strings live in one table');
+  assert.doesNotMatch(textSource, /^\s{2}en: \{$/m, 'there is no English table');
+  assert.doesNotMatch(appSource, /id="lang"/, 'there is no language switch');
+  assert.doesNotMatch(appSource + fetchSource + backendsSource, /state\.lang/, 'and no language state to read');
 });

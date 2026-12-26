@@ -250,8 +250,9 @@ test('the fetch test endpoint runs the saved chain against a local page and retu
 });
 
 test('the settings page offers the challenge solver and no retired delegated switch', async () => {
-  const page = await readFile(new URL('../src/ui/page.html', import.meta.url), 'utf8');
-  assert.match(page, /pageFetch\.browser\.challengeSolver/, 'the solver control is rendered');
-  assert.match(page, /challengeSolver: 'Cloudflare 挑战处理'/, 'the label exists');
-  assert.doesNotMatch(page, /pageFetch\.allowDelegatedFetching/, 'the retired switch is gone from the page');
+  const fetchSource = await readFile(new URL('../ui/sections/Fetch.tsx', import.meta.url), 'utf8');
+  const textSource = await readFile(new URL('../ui/text.ts', import.meta.url), 'utf8');
+  assert.match(fetchSource, /pageFetch\.browser\.challengeSolver/, 'the solver control is rendered');
+  assert.match(textSource, /challengeSolver: 'Cloudflare 挑战处理'/, 'the label exists');
+  assert.doesNotMatch(fetchSource + textSource, /pageFetch\.allowDelegatedFetching/, 'the retired switch is gone from the page');
 });

@@ -207,3 +207,28 @@ test('without a token the page and the API are open, but still same-origin', asy
     await ui.close();
   }
 });
+
+test('the built page references hashed local assets and serves them with long cache', async () => {
+  const h = await harness();
+  try {
+    const page = await (await fetch(`${h.base}/`, { headers: { Cookie: h.cookie } })).text();
+    const css = page.match(/href="(\/assets\/[^"]+\.css)"/)?.[1];
+    const js = page.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+    assert.ok(css, 'the shell links a built stylesheet');
+    assert.ok(js, 'the shell loads a built script');
+    assert.doesNotMatch(page, /https?:\/\//, 'no remote assets are referenced');
+    for (const [path, type] of [[css!, 'text/css'], [js!, 'text/javascript']] as const) {
+      const response = await fetch(`${h.base}${path}`, { headers: { Cookie: h.cookie } });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('content-type') ?? '', new RegExp(`^${type}`));
+      assert.match(response.headers.get('cache-control') ?? '', /immutable/);
+    }
+    const head = await fetch(`${h.base}${js!}`, { method: 'HEAD', headers: { Cookie: h.cookie } });
+    assert.equal(head.status, 200);
+    assert.equal((await fetch(`${h.base}/assets/does-not-exist.js`, { headers: { Cookie: h.cookie } })).status, 404);
+    assert.equal((await fetch(`${h.base}/assets/..%2Fpage.html`, { headers: { Cookie: h.cookie } })).status, 404);
+    assert.equal((await fetch(`${h.base}/assets/..%2F..%2Fpackage.json`, { headers: { Cookie: h.cookie } })).status, 404);
+  } finally {
+    await h.close();
+  }
+});

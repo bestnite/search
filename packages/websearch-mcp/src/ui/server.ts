@@ -1,5 +1,9 @@
+import { existsSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { networkInterfaces } from 'node:os';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { catalog, createPageFetchEngine, renderPageFetchReport, SearchEngine } from '@nite07/search-core';
 import { credentialResolver, loadConfig } from '../config.js';
 import { renderPage } from './page.js';
@@ -25,6 +29,23 @@ export interface UiHandle {
 }
 
 const MAX_BODY = 1024 * 1024;
+const ASSET_TYPES: Record<string, string> = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+};
+const UI_ASSET_DIRS = [new URL('./assets/', import.meta.url), new URL('../../dist/ui/assets/', import.meta.url)];
+
+function assetDirectory(): string | undefined {
+  for (const url of UI_ASSET_DIRS) {
+    const directory = fileURLToPath(url);
+    if (existsSync(directory)) return directory;
+  }
+  return undefined;
+}
+
 const SECURITY_HEADERS: Record<string, string> = {
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
@@ -130,6 +151,27 @@ export async function startUi(options: UiOptions): Promise<UiHandle> {
     if (url.pathname === '/favicon.ico') {
       response.writeHead(204);
       response.end();
+      return;
+    }
+
+    // Built UI assets are public static code (JS, CSS, fonts, license text); only the page and the
+    // API carry or change configuration. Hashed files are safe to cache for a year.
+    if ((method === 'GET' || method === 'HEAD') && url.pathname.startsWith('/assets/')) {
+      const name = url.pathname.slice('/assets/'.length);
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return missing(response);
+      const directory = assetDirectory();
+      if (!directory) return missing(response);
+      const file = join(directory, name);
+      const info = await stat(file).catch(() => undefined);
+      if (!info?.isFile()) return missing(response);
+      const type = ASSET_TYPES[extname(name).toLowerCase()];
+      if (!type) return missing(response);
+      response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable' });
+      if (method === 'HEAD') {
+        response.end();
+        return;
+      }
+      response.end(await readFile(file));
       return;
     }
 
@@ -277,6 +319,11 @@ function json(response: ServerResponse, status: number, value: unknown): void {
   const body = `${JSON.stringify(value)}\n`;
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(body);
+}
+
+function missing(response: ServerResponse): void {
+  response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end('Not found.');
 }
 
 function text(response: ServerResponse, status: number, title: string, detail: string): void {
