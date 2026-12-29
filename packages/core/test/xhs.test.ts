@@ -33,6 +33,8 @@ const handle = (overrides: Partial<TabHandle> = {}): TabHandle => ({
 
 const signedIn = { hasState: true, guest: false, loggedIn: true, hasUserInfo: true, feedCount: 2, cardCount: 2, ready: 'complete' };
 const guest = { hasState: true, guest: true, loggedIn: false, hasUserInfo: true, feedCount: 0, cardCount: 0, ready: 'complete' };
+// The signed-out page now omits userInfo.guest and only reports user.loggedIn: false.
+const loggedOutShape = { hasState: true, guest: null, loggedIn: false, hasUserInfo: true, feedCount: null, cardCount: 0, ready: 'complete' };
 const identityMissing = { hasState: true, guest: null, loggedIn: null, hasUserInfo: false, feedCount: null, cardCount: 0, ready: 'complete' };
 
 /**
@@ -271,6 +273,18 @@ test('a guest page refuses the read once the page reports it', async () => {
     return true;
   });
   assert.equal(page.navigations.length, 1, 'the page was opened so its identity could be read');
+});
+
+test('a page that reports logged out without a guest flag is refused as a guest', async () => {
+  const page = fakeTab({ probe: loggedOutShape });
+  const session = { readTab: async <T,>(fn: (tab: BrowserTab) => Promise<T>) => fn(page.tab) };
+  await assert.rejects(readXhsSearch({ query: 'q' }, ctx(session)), (error: unknown) => {
+    assert.ok(error instanceof SearchError);
+    assert.equal(error.kind, 'authentication');
+    assert.equal(error.scope, 'site', 'a signed-out session closes the gate for the whole site');
+    assert.match(error.message, /guest/i);
+    return true;
+  });
 });
 
 test('a missing identity payload is refused instead of being read as signed in', async () => {
