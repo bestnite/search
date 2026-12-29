@@ -219,7 +219,8 @@ function requireSignedIn(probe: StateProbe): void {
   if (!probe.hasState) {
     throw new SearchError('protocol', 'The Xiaohongshu page did not load its runtime, so no read was sent. Open xiaohongshu.com in that browser once.');
   }
-  if (probe.guest === true) {
+  // A signed-out page may omit `userInfo.guest` and only report `user.loggedIn: false`.
+  if (probe.guest === true || probe.loggedIn === false) {
     throw new SearchError(
       'authentication',
       'Xiaohongshu reports this browser as a guest. Sign in once in the browser container VNC window; the next read reloads the saved session.',
