@@ -79,7 +79,7 @@ result.outcomes;  // 每个后端的细节：ok、错误类型、耗时、尝试
 
 部分失败保留成功的结果；全部失败时直说搜索失败，而不是回一个空列表。失败的调用不进缓存。
 
-`search(input, signal?, onlyBackend?, overrides?)` 支持单次调用的策略覆盖：`mode`、`backends`、`exclude`、`backend`、`compact`、`maxResults`，不改动已保存的配置。
+`search(input, signal?, onlyBackend?, overrides?)` 支持单次调用的策略覆盖：`backends`、`exclude`、`compact`、`maxResults`，不改动已保存的配置。不指定 `backends` 时运行默认搜索范围（已启用且 `defaultSearch` 为真的后端）；`allBackends` 运行所有已启用后端。`x`、`reddit`、`xiaohongshu` 属于 channel 后端，`defaultSearch` 初始为关闭，需要显式指定或通过 `allBackends` 才会参与；每个后端的这一项都可以在配置里修改。`defaultBackendIds(config)` 与 `availableBackendIds(config)` 分别给出默认范围与仅显式可选的后端集合。
 
 ## 走 MCP 的后端
 

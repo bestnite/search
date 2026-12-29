@@ -95,8 +95,24 @@ export function defaultConfig(): SearchConfig {
     retry:{enabled:true,statuses:[408,429,500,502,503,504],maxRetries:2,initialDelayMs:500,maxDelayMs:5000,networkErrors:false,timeouts:false},
     cache:{enabled:true,ttlSeconds:900,maxEntries:100},breaker:{enabled:false,threshold:3,cooldownMs:60000},diagnostics:{enabled:true,maxEntries:50},tools:{webSearchPlus:true,compactByDefault:false,webExtract:false},
     pageFetch:defaultPageFetchConfig(),
-    backends:Object.fromEntries(catalog.map(d=>[d.id,{enabled:false,mode:d.modes[0]!.mode,endpoint:d.modes[0]!.endpoint,timeoutMs:15000,rateLimitPerMinute:0,dailyAttemptLimit:0,options:Object.fromEntries(d.options.map(o=>[o.key,o.default])),fetch:defaultFetchBackendConfig(d)}]))
+    backends:Object.fromEntries(catalog.map(d=>[d.id,{enabled:false,defaultSearch:d.scope!=='channel',mode:d.modes[0]!.mode,endpoint:d.modes[0]!.endpoint,timeoutMs:15000,rateLimitPerMinute:0,dailyAttemptLimit:0,options:Object.fromEntries(d.options.map(o=>[o.key,o.default])),fetch:defaultFetchBackendConfig(d)}]))
   };
+}
+
+/**
+ * Enabled backends that join a search which names no backends: the saved default scope. Channel
+ * backends start outside it, and any backend can be moved in or out through `defaultSearch`.
+ */
+export function defaultBackendIds(config: SearchConfig): string[] {
+  return catalog.filter(d => config.backends[d.id]?.enabled === true && config.backends[d.id]?.defaultSearch === true).map(d => d.id);
+}
+
+/**
+ * Enabled backends that are only reachable by naming them in `backends` (or by allBackends).
+ * Reported beside the default scope so callers discover channels without folding them into it.
+ */
+export function availableBackendIds(config: SearchConfig): string[] {
+  return catalog.filter(d => config.backends[d.id]?.enabled === true && config.backends[d.id]?.defaultSearch !== true).map(d => d.id);
 }
 
 /** The sink every validation walk reports through; codes and actions ride along but stay optional. */

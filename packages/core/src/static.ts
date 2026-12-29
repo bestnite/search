@@ -4,7 +4,7 @@
  * bundle it. The engines themselves stay in the main entry, which is meant for Node.
  */
 export { catalog } from './catalog.js';
-export { backendCredentialRef, browserCredentialRef, defaultConfig, defaultFetchBackendConfig, defaultFetchRoutes, defaultPageFetchConfig, parseConfig, validateConfig } from './config.js';
+export { availableBackendIds, backendCredentialRef, browserCredentialRef, defaultBackendIds, defaultConfig, defaultFetchBackendConfig, defaultFetchRoutes, defaultPageFetchConfig, parseConfig, validateConfig } from './config.js';
 export { parseBrowserEndpoint } from './browser-endpoint.js';
 export { sameConfig } from './canonical.js';
 export { fetchReadiness, fetchProblemText, fetchReadinessProviders } from './fetch/readiness.js';

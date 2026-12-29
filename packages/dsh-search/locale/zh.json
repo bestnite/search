@@ -177,6 +177,8 @@
   "field.diagnostics.maxEntries": "最大诊断条数",
   "help.diagnostics.maxEntries": "限制保留的诊断记录数量。",
   "field.backend.enabled": "启用后端",
+  "field.backend.defaultSearch": "并入默认搜索",
+  "help.backend.defaultSearch": "启用且打开此项的后端会参与未指定 backends 的默认搜索。关闭后该后端只在显式指定或使用 allBackends 时运行。",
   "help.backend.enabled": "只有明确启用且已核实的后端才能执行搜索。",
   "field.backend.mode": "访问模式",
   "help.backend.mode": "固定使用匿名或密钥模式，不自动切换。",

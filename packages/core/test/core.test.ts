@@ -91,7 +91,7 @@ test('a failed backend never leaves undefined keys in tool-visible output',async
  assert.equal('status' in r.outcomes[0]!.error! ,false,'an absent status must not be an undefined property');});
 
 test('credentialed modes other than key also receive the stored credential',async()=>{
- const c=defaultConfig();c.backends.x!.enabled=true;c.backends.x!.mode='session';c.retry.enabled=false;
+ const c=defaultConfig();c.backends.x!.enabled=true;c.backends.x!.defaultSearch=true;c.backends.x!.mode='session';c.retry.enabled=false;
  let resolved=0;
  const missing=new SearchEngine(c,async()=>{resolved++;return undefined;},mock(()=>Response.json({})));
  const failed=(await missing.search({query:'hello'})).outcomes[0]!;
@@ -263,4 +263,40 @@ test('vendor fields follow the documented names, including fallback bodies and n
  // serpex and anysearch document no date field, so none is fabricated
  const serpex=await run('serpex',{results:[{title:'Serpex',url:'https://example.org/x',snippet:'s'}]});
  assert.equal(serpex.sources[0]!.publishedAt,undefined);
+});
+
+
+test('channel backends start outside the default search scope and stay addressable by name',async()=>{
+ const { parseConfig }=await import('../src/config.js');
+ const c=defaultConfig();
+ for(const id of ['x','reddit','xiaohongshu'] as const){assert.equal(catalog.find(d=>d.id===id)!.scope,'channel');assert.equal(c.backends[id]!.defaultSearch,false);}
+ for(const d of catalog)if(d.scope==='web')assert.equal(c.backends[d.id]!.defaultSearch,true,`${d.id} joins the default scope by default`);
+ // An older save without the field gains the catalog default; an explicit choice survives.
+ const saved:any=defaultConfig();for(const row of Object.values(saved.backends) as any[])delete row.defaultSearch;saved.backends.reddit.defaultSearch=true;saved.backends.exa.defaultSearch=false;
+ const loaded=parseConfig(saved);assert.equal(loaded.backends.x!.defaultSearch,false);assert.equal(loaded.backends.keenable!.defaultSearch,true);assert.equal(loaded.backends.reddit!.defaultSearch,true);assert.equal(loaded.backends.exa!.defaultSearch,false);
+ const invalid:any=defaultConfig();invalid.backends.exa.defaultSearch='yes';assert.ok(validateConfig(invalid).some(issue=>issue.path==='backends.exa.defaultSearch'));
+});
+
+test('parameterless search runs the default scope while explicit selection and allBackends reach channels',async()=>{
+ const { defaultBackendIds, availableBackendIds }=await import('../src/config.js');
+ const c=defaultConfig();c.backends.keenable!.enabled=true;c.backends.exa!.enabled=true;c.backends.reddit!.enabled=true;c.safeSearch=false;c.retry.enabled=false;c.cache.enabled=false;
+ assert.deepEqual(defaultBackendIds(c),['keenable','exa']);
+ assert.deepEqual(availableBackendIds(c),['reddit']);
+ const urls:string[]=[];const e=new SearchEngine(c,async()=>undefined,mock(url=>{urls.push(url);return Response.json(payload);}));
+ const byDefault=await e.search({query:'hello'});
+ assert.deepEqual(byDefault.outcomes.map(o=>o.backend).sort(),['exa','keenable'],'a channel stays out of the default scope');
+ const explicit=await e.search({query:'hello'},undefined,undefined,{backends:['reddit']});
+ assert.deepEqual(explicit.outcomes.map(o=>o.backend),['reddit'],'an explicit request still reaches a channel');
+ const all=await e.search({query:'hello'},undefined,undefined,{backends:'all'});
+ assert.deepEqual(all.outcomes.map(o=>o.backend).sort(),['exa','keenable','reddit'],'allBackends includes channels');
+ const excluded=await e.search({query:'hello'},undefined,undefined,{exclude:['reddit']});
+ assert.deepEqual(excluded.outcomes.map(o=>o.backend).sort(),['exa','keenable']);
+ assert.match(excluded.content,/excluded backends are outside the default search scope: reddit/i);
+ // The whole default scope can be empty while channels remain enabled.
+ const onlyChannel=defaultConfig();onlyChannel.backends.reddit!.enabled=true;onlyChannel.backends.reddit!.defaultSearch=false;onlyChannel.retry.enabled=false;
+ const empty=await new SearchEngine(onlyChannel,async()=>undefined,mock(()=>{throw new Error('no request expected');})).search({query:'hello'});
+ assert.equal(empty.outcomes.length,0);
+ assert.match(empty.content,/No backend is in the default search scope/);
+ assert.match(empty.content,/reddit/);
+ assert.match(empty.content,/Search failed: none of the enabled backends are selected/);
 });

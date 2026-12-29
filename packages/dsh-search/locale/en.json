@@ -177,6 +177,8 @@
   "field.diagnostics.maxEntries": "Maximum diagnostic records",
   "help.diagnostics.maxEntries": "Limit the number of retained diagnostic records.",
   "field.backend.enabled": "Enable backend",
+  "field.backend.defaultSearch": "Include in default search",
+  "help.backend.defaultSearch": "An enabled backend with this on joins searches that do not name backends. Turn it off to keep the backend available only when named explicitly.",
   "help.backend.enabled": "Only explicitly enabled, verified backends can execute searches.",
   "field.backend.mode": "Access mode",
   "help.backend.mode": "Choose a fixed anonymous or key mode. No automatic switching.",

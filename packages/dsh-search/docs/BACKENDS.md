@@ -376,13 +376,15 @@ Choosing a different access mode used to lock the credential field until the con
 
 | Argument | Effect |
 | --- | --- |
-| `backends` | The enabled backends to run: one id runs that backend alone, several run in parallel. Omitting it runs every enabled backend |
-| `allBackends` | Every enabled backend, before exclusions; cheaper to write than listing ids |
-| `exclude` | Backends to leave out, applied to `allBackends` or to the `backends` list |
+| `backends` | The enabled backends to run: one id runs that backend alone, several run in parallel. Omitting it runs the default search scope (enabled backends with `defaultSearch` on) |
+| `allBackends` | Every enabled backend, including channels outside the default search scope, before exclusions; cheaper to write than listing ids |
+| `exclude` | Backends to leave out, applied to the default scope, `allBackends` or the `backends` list |
 | `compact` | Return `url`, `title` and `publishedAt` only, dropping snippets — the largest lever on result size |
 | `maxResults` | Result bound for this call, 1–50 |
 
 A blacklist would otherwise pick up backends that get enabled later, so any call that used `allBackends`, `exclude` or a filtered list reports the effective set: `Backends used in this call: …`. Exclusions naming a backend that is not enabled are reported as ignored rather than silently matching nothing.
+
+Channel backends (`x`, `reddit`, `xiaohongshu`) default to `defaultSearch: false`, so they remain enabled for explicit requests without joining the default search scope; any backend can be moved in or out of that scope per backend in settings. `backend_status` and the `web_search_plus` result name the default scope and enabled backends that are only available by name.
 
 Overrides never mutate saved configuration and are never cached, so a narrowed call cannot be served from a cache entry produced under a different strategy.
 

@@ -121,9 +121,13 @@ empty list, and failures are never cached.
 
 `search(input, signal?, onlyBackend?, overrides?)` accepts per-call strategy overrides — `backends`,
 `exclude`, `compact`, `maxResults` — without touching the saved configuration. How many backends run is
-decided by the call: one id in `backends` runs that backend alone, several run in parallel, and a call
-that names none runs every enabled backend. `onlyBackend` is the internal single-backend probe the
-settings page and `search_manage` use.
+decided by the call: one id in `backends` runs that backend alone, several run in parallel, `allBackends`
+runs every enabled backend, and a call that names none runs the default search scope — enabled backends
+with `defaultSearch` on. Channel backends (`x`, `reddit`, `xiaohongshu`) start with `defaultSearch` off
+and are only included when named explicitly or with `allBackends`; any backend's policy can be changed in
+its saved row. `defaultBackendIds(config)` and `availableBackendIds(config)` expose the two sets for
+tool responses. `onlyBackend` is the internal single-backend probe the settings page and `search_manage`
+use.
 
 ## MCP-backed backends
 

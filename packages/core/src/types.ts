@@ -19,6 +19,12 @@ export interface ModeDefinition {
 }
 export interface BackendDefinition {
   id: string; title: string; status: 'documented' | 'unverified'; docs: string; verifiedAt: string;
+  /**
+   * Which search surface this backend belongs to. `web` backends join the default search when
+   * enabled; `channel` backends (social and other vertical sources) are opt-in and have to be
+   * selected by name unless the user explicitly includes them in the default scope.
+   */
+  scope: 'web' | 'channel';
   /** 'live' means this deployment completed a real call to the backend, not merely that docs describe it. */
   evidence: 'documented' | 'live';
   modes: ModeDefinition[]; options: OptionField[]; capabilities: string[];
@@ -33,7 +39,13 @@ export interface RetryConfig {
   networkErrors: boolean; timeouts: boolean;
 }
 export interface BackendConfig {
-  enabled: boolean; mode: AccessMode; endpoint: string; timeoutMs: number;
+  enabled: boolean;
+  /**
+   * Whether an enabled backend joins a search that names no backends. Disabling it keeps the
+   * backend available for explicit `backends` requests without folding it into the default scope.
+   */
+  defaultSearch: boolean;
+  mode: AccessMode; endpoint: string; timeoutMs: number;
   rateLimitPerMinute: number; dailyAttemptLimit: number; options: Record<string, string | number | boolean>;
   /**
    * Operation-specific fetch settings. Sharing a provider does not mean sharing an endpoint, access

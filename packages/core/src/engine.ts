@@ -54,15 +54,18 @@ export class SearchEngine {
     const resolveIds=():string[]=>{
       if(onlyBackend)return [onlyBackend];
       const enabled=enabledIds();
+      const defaults=enabled.filter(id=>c.backends[id]?.defaultSearch===true);
       const requested=overrides?.backends;
       const excluded=[...new Set((overrides?.exclude??[]).map(value=>String(value).trim()).filter(Boolean))];
-      // A call that says nothing about backends runs every enabled one. Any selection speaks for
-      // itself and its length is the whole strategy: one id runs that one backend, several run in
-      // parallel. Nothing else decides how many run.
-      if(requested===undefined&&!excluded.length)return [...enabled];
+      // A call that says nothing about backends runs the default search scope: enabled backends
+      // with defaultSearch on. Channels stay out of that scope until named explicitly or included
+      // by allBackends. Any explicit selection speaks for itself and its length is the whole strategy.
+      if(requested===undefined&&!excluded.length&&defaults.length)return [...defaults];
       const rejected:string[]=[];
+      const usesDefaultScope=requested===undefined;
       let base:string[];
-      if(requested===undefined||requested==='all')base=[...enabled];
+      if(requested===undefined)base=[...defaults];
+      else if(requested==='all')base=[...enabled];
       else {
         const wanted=[...new Set(requested.map(value=>String(value).trim()).filter(Boolean))];
         base=wanted.filter(id=>enabled.includes(id));
@@ -72,11 +75,17 @@ export class SearchEngine {
         const removed=base.filter(id=>excluded.includes(id));
         base=base.filter(id=>!excluded.includes(id));
         const unknown=excluded.filter(id=>!enabled.includes(id));
+        const outsideDefault=usesDefaultScope?excluded.filter(id=>enabled.includes(id)&&!defaults.includes(id)):[];
         if(unknown.length)notes.push(`Ignored exclusions for backends that are not enabled: ${unknown.join(', ')}.`);
-        if(!removed.length&&!unknown.length)notes.push('Note: the exclusion matched no backend in this call.');
+        if(outsideDefault.length)notes.push(`Excluded backends are outside the default search scope: ${outsideDefault.join(', ')}.`);
+        if(!removed.length&&!unknown.length&&!outsideDefault.length)notes.push('Note: the exclusion matched no backend in this call.');
       }
       if(rejected.length)notes.push(`Ignored backends that are not enabled: ${rejected.join(', ')}.`);
-      if(!base.length)notes.push('None of the requested backends are enabled. Ask the user which backends to enable, or omit the selection to use every enabled backend.');
+      if(!base.length){
+        if(!enabled.length)notes.push('None of the requested backends are enabled. Ask the user which backends to enable, or omit the selection to use the default search scope.');
+        else if(usesDefaultScope&&!defaults.length)notes.push(`No backend is in the default search scope. Enabled backends outside it can be requested by name: ${enabled.join(', ')}.`);
+        else notes.push('None of the requested backends are enabled or remain after exclusions. Ask the user which backends to enable, or omit the selection to use the default search scope.');
+      }
       // A blacklist silently admits backends enabled later, so name the set that actually ran.
       else if(requested==='all'||excluded.length||rejected.length)notes.push(`Backends used in this call: ${base.join(', ')}.`);
       return base;
@@ -106,7 +115,7 @@ export class SearchEngine {
     const compact=overrides?(overrides.compact??c.tools.compactByDefault):false;
     const sources=compact?rankedSources.map(source=>({url:source.url,backends:source.backends!,...(source.title?{title:source.title}:{}),...(source.publishedAt?{publishedAt:source.publishedAt}:{})})):rankedSources;
     const failed=outcomes.filter(o=>!o.ok);const report:string[]=[...notes];
-    if(!ids.length)report.push('Search failed: no backend is enabled. Ask the user to configure and enable a search backend.');
+    if(!ids.length)report.push(enabledIds().length?'Search failed: none of the enabled backends are selected for this call.':'Search failed: no backend is enabled. Ask the user to configure and enable a search backend.');
     else if(!success.length)report.push('Search failed: every selected backend failed. This is not a successful search with no matches.');
     if(failed.length)report.push('IMPORTANT: Inform the user of the following backend failures. No backend, access-mode, endpoint, or credential fallback was attempted.');
     for(const o of outcomes){if(!o.ok)report.push(`[${o.backend}; mode=${o.mode}; attempts=${o.attempts}] FAILED ${o.error!.kind}${o.error!.status?` HTTP ${o.error!.status}`:''}: ${o.error!.message}`);for(const w of o.warnings)report.push(`[${o.backend}] ${w}`);}

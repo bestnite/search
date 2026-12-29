@@ -86,7 +86,7 @@ websearch-mcp --ui --port 7799 --token replace-with-a-long-random-token
 
 | 工具 | 做什么 |
 | --- | --- |
-| `web_search` | 搜索指定后端。必填 `query`，可选 `backends`、`allBackends`、`exclude`、`compact`、`maxResults`。只指定一个后端就只搜这一家，不指定则搜索所有已启用后端。 |
+| `web_search` | 搜索指定后端。必填 `query`，可选 `backends`、`allBackends`、`exclude`、`compact`、`maxResults`。只指定一个后端就只搜这一家，不指定则搜索默认范围（已启用且 `defaultSearch` 为真的后端）；`allBackends` 才会包含 x、reddit、小红书等渠道后端。 |
 | `reddit_thread` | 读取 Reddit 帖子、评论和配图。 |
 | `x_thread` | 读取 X 帖子、回复和配图，需要 X 后端处于会话模式。 |
 | `xiaohongshu_note` | 读取笔记正文、作者、互动数据、标签和配图，可选读取评论。需要启用小红书后端的 browser 模式并配置浏览器。 |

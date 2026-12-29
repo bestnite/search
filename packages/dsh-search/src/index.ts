@@ -3,7 +3,7 @@ import z from '@deepseek-ai/schemastery';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import type { WebSearchRequest } from '@deepseek-ai/dsh-web';
 import '@deepseek-ai/dsh-config-editor';
-import { BROWSER_VERIFICATION_TIMEOUT_MS, BrowserVerificationAborted, catalog, createPageFetchEngine, defaultConfig, fetchProblemText, fetchReadiness, fetchReadinessProviders, fetchRedditThread, fetchXThread, backendCredentialRef, browserCredentialRef, parseBrowserEndpoint, parseConfig, parseXCredentials, readXhsNote, renderPageFetchReport, revision, SearchEngine, setUserAgent, validateConfig, verifyBrowserDependencies, verifyBrowserEndpoint } from '@nite07/search-core';
+import { availableBackendIds, BROWSER_VERIFICATION_TIMEOUT_MS, BrowserVerificationAborted, catalog, createPageFetchEngine, defaultBackendIds, defaultConfig, fetchProblemText, fetchReadiness, fetchReadinessProviders, fetchRedditThread, fetchXThread, backendCredentialRef, browserCredentialRef, parseBrowserEndpoint, parseConfig, parseXCredentials, readXhsNote, renderPageFetchReport, revision, SearchEngine, setUserAgent, validateConfig, verifyBrowserDependencies, verifyBrowserEndpoint } from '@nite07/search-core';
 import type { AccessMode, BackendDefinition, BackendOutcome, ConfigIssue, FetchFormat, PageFetchResult, RedditComment, RedditCredentials, SearchConfig, VerificationConnect } from '@nite07/search-core';
 import { openUsage } from './usage.js';
 import { xhsBrowserRead } from './browser-read.js';
@@ -253,6 +253,7 @@ export function createPlugin(options: HostOptions = {}) {
       const credential = await credentialState(definition, row);
       const last = lastOutcome(definition.id);
       const lines = [`${definition.title} (${definition.id}) — ${row.enabled ? 'enabled' : 'disabled'} in ${row.mode} mode`];
+      lines.push(`Scope: ${definition.scope}${row.defaultSearch ? ', included in default search' : ', explicit-only (request by name or allBackends)'}`);
       for (const mode of definition.modes) lines.push(`- ${mode.mode}: ${mode.tier}${mode.mode === row.mode ? ' (current)' : ''}`);
       if (definition.fetch) {
         // The fetch operation is a second way to spend the same key, so the read names it.
@@ -267,7 +268,7 @@ export function createPlugin(options: HostOptions = {}) {
           modes: definition.modes.map(m => ({ mode: m.mode, tier: m.tier, limits: m.limits, pricingUrl: m.pricingUrl, ...(m.credentialShape ? { credentialShape: m.credentialShape } : {}) })),
           ...(definition.options.length ? { options: definition.options.map(o => ({ key: o.key, type: o.type, default: o.default, ...(o.choices ? { choices: o.choices } : {}), ...(o.min === undefined ? {} : { min: o.min }), ...(o.max === undefined ? {} : { max: o.max }) })) } : {}),
         },
-        current: { enabled: row.enabled, mode: row.mode, timeoutMs: row.timeoutMs, rateLimitPerMinute: row.rateLimitPerMinute, dailyAttemptLimit: row.dailyAttemptLimit, options: row.options },
+        current: { enabled: row.enabled, defaultSearch: row.defaultSearch, scope: definition.scope, mode: row.mode, timeoutMs: row.timeoutMs, rateLimitPerMinute: row.rateLimitPerMinute, dailyAttemptLimit: row.dailyAttemptLimit, options: row.options },
         credential, attemptsToday: attemptsToday(definition.id, row.mode), ...(last ? { last } : {}),
         text: lines.join('\n'),
       };
@@ -285,7 +286,7 @@ export function createPlugin(options: HostOptions = {}) {
       // A key needed only by the fetch operation is not a search problem: the reason a key is
       // reported here is named, so "present" for a keyless search mode never reads as required.
       const keyOnlyForFetch = fetchNeedsKey(definition, row) && !modeNeedsKey(row.mode);
-      enabled.push({ id: definition.id, title: definition.title, mode: row.mode, tier, credential, ...(keyOnlyForFetch ? { credentialUsedBy: 'fetch' } : {}), attemptsToday: attemptsToday(definition.id, row.mode), ...(last ? { last } : {}) });
+      enabled.push({ id: definition.id, title: definition.title, scope: definition.scope, defaultSearch: row.defaultSearch, mode: row.mode, tier, credential, ...(keyOnlyForFetch ? { credentialUsedBy: 'fetch' } : {}), attemptsToday: attemptsToday(definition.id, row.mode), ...(last ? { last } : {}) });
       if (credential === 'missing' && modeNeedsKey(row.mode)) problems.push(`${definition.id} is enabled in ${row.mode} mode but no credential is stored, so every call fails until one is added.`);
       if (credential === 'missing' && keyOnlyForFetch) problems.push(`${definition.id} fetches in ${row.fetch.mode} mode and no credential is stored, so its fetch fails until one is added.`);
       if (row.mode === 'browser' && !browserToken) problems.push(`${definition.id} reads through the shared browser and no endpoint token is stored, so it only works against an endpoint that accepts unauthenticated clients.`);
@@ -304,8 +305,11 @@ export function createPlugin(options: HostOptions = {}) {
     const fetchRoutes=config.pageFetch.routes.filter(route=>route.enabled).map(route=>route.kind);
     const fetchProvider=fetchProviders.find(item=>item.id===config.pageFetch.providerId);
     const lines = [`Active search provider: ${searchProvider ?? 'unknown'}${searchProvider === 'nite-search' ? ' (this plugin)' : ''}`];
+    const defaultIds = defaultBackendIds(config);
+    const availableIds = availableBackendIds(config);
     lines.push(`${enabled.length} of ${catalog.length} backends enabled — backend concurrency ${config.concurrency}, maxResults ${config.maxResults}, cache ${config.cache.enabled ? `on (${config.cache.ttlSeconds}s)` : 'off'}, diagnostics ${engine.diagnostics().length}/${config.diagnostics.maxEntries}`);
-    for (const row of enabled) lines.push(`- ${row.id} — ${row.mode}, ${row.tier}, credential ${row.credential}, today ${row.attemptsToday} calls, ${lastLine(lastOutcome(String(row.id)))}`);
+    lines.push(`Default search scope: ${defaultIds.length ? defaultIds.join(', ') : 'none'}${availableIds.length ? `; explicit-only backends: ${availableIds.join(', ')}` : ''}.`);
+    for (const row of enabled) lines.push(`- ${row.id} — ${row.scope}${row.defaultSearch ? '' : ' explicit-only'}, ${row.mode}, ${row.tier}, credential ${row.credential}, today ${row.attemptsToday} calls, ${lastLine(lastOutcome(String(row.id)))}`);
     if (fetchRoutes.length) lines.push(`Page fetch: routes ${fetchRoutes.join(' → ')}; ${fetchProvider ? `provider ${fetchProvider.title} (${fetchProvider.serves.join('/')})` : 'no provider selected'} — ${fetchReady ? 'ready' : 'not ready: ' + fetchIssueKeys.map(fetchProblemText).join(' ')}`);
     else lines.push('Page fetch: no route enabled, so page fetching is off.');
     lines.push(`Agent tool web_extract: ${config.tools.webExtract ? 'exposed' : 'hidden (tools.webExtract is off)'}.`);
@@ -315,7 +319,7 @@ export function createPlugin(options: HostOptions = {}) {
       search: { concurrency: config.concurrency, maxResults: config.maxResults, cache: { enabled: config.cache.enabled, ttlSeconds: config.cache.ttlSeconds }, diagnostics: { enabled: config.diagnostics.enabled, entries: engine.diagnostics().length } },
       browser: { endpointConfigured: Boolean(config.browser.endpoint), statePathConfigured: Boolean(config.browser.statePath), tokenPresent: browserToken, maxConcurrentReads: config.browser.maxConcurrentReads, timeoutMs: config.browser.timeoutMs },
       fetch: { ready: fetchReady, routes: fetchRoutes, providerId: config.pageFetch.providerId || null, providerServes: fetchProvider?.serves ?? [], toolExposed: config.tools.webExtract, problems: fetchIssueKeys.map(fetchProblemText) },
-      enabled, available: catalog.length - enabled.length, problems, text: lines.join('\n'),
+      enabled, defaultBackends: defaultIds, availableBackends: availableIds, available: catalog.length - enabled.length, problems, text: lines.join('\n'),
     };
   }
 
@@ -415,7 +419,35 @@ export function createPlugin(options: HostOptions = {}) {
     const attached=await attachImages(renderXhsNote(report),(note as {imageUrls?:string[]}).imageUrls??[],{signal:exec.signal});
     return {...report,images:attached.listed,markdown:attached.text};
   }}));
-  if(config.tools.webSearchPlus)ctx.effect(()=>tools.register({name:'web_search_plus',description:'Search with an explicit strategy for this call: which enabled backends to run, how much of each source to return, and a result bound. The backends array is the whole strategy: one id runs that backend alone, several run in parallel, and allBackends with exclude is the same choice written as a set. Overrides apply to this call only and never change saved settings. Only enabled backends are usable; a disabled or unknown id is reported, not silently dropped. The result names the backends that actually ran, because a blacklist would otherwise pick up backends enabled later.',parameters:{type:'object',properties:{query:{type:'string',description:'Search query.'},backends:{type:'array',items:{type:'string'},description:'Enabled backend ids to run: one id runs only that backend, several run in parallel. Omit to run every enabled backend.'},allBackends:{type:'boolean',description:'Shorthand for every enabled backend before exclusions. Cheaper than listing ids.'},exclude:{type:'array',items:{type:'string'},description:'Backends to leave out of this call, applied to allBackends or to the backends list.'},compact:{type:'boolean',description:'Return only url, title and date per source, dropping snippets. Defaults to the saved preference; pass false to force full sources.'},maxResults:{type:'integer',minimum:1,maximum:50,description:'Upper bound on returned sources for this call.'}},required:['query']},output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>{const result=value as {content?:string;sources?:Array<{title?:string;url:string}>};const lines:string[]=[];if(result.content)lines.push(result.content);for(const source of result.sources??[])lines.push(`- ${source.title||source.url} <${source.url}>`);return [{type:'text',text:lines.join('\n')||'No sources returned.'}];}},execute:async(args:any,exec:{signal:AbortSignal})=>engine.search({query:args.query,maxResults:args.maxResults},AbortSignal.any([lifetime.signal,exec.signal]),undefined,{...(args.allBackends?{backends:'all' as const}:(Array.isArray(args.backends)&&args.backends.length?{backends:args.backends.map(String)}:{})),...(Array.isArray(args.exclude)&&args.exclude.length?{exclude:args.exclude.map(String)}:{}),...(typeof args.compact==='boolean'?{compact:args.compact}:{}),...(args.maxResults?{maxResults:args.maxResults}:{})})}));
+  if(config.tools.webSearchPlus)ctx.effect(()=>tools.register({
+    name:'web_search_plus',
+    description:'Search with an explicit strategy for this call: which enabled backends to run, how much of each source to return, and a result bound. Leaving out backends runs the default search scope: enabled backends with defaultSearch on. Enabled channel backends such as x, reddit or xiaohongshu, or any backend with defaultSearch off, stay outside that default and have to be named explicitly or included with allBackends. The backends array is the whole strategy: one id runs that backend alone, several run in parallel, and allBackends with exclude is the same choice written as a set. Overrides apply to this call only and never change saved settings. Only enabled backends are usable; a disabled or unknown id is reported, not silently dropped. The result names the backends that actually ran, because a blacklist would otherwise pick up backends enabled later.',
+    parameters:{type:'object',properties:{
+      query:{type:'string',description:'Search query.'},
+      backends:{type:'array',items:{type:'string'},description:'Enabled backend ids to run: one id runs only that backend, several run in parallel. Omit to run the default search scope; name an explicit-only backend here to include it.'},
+      allBackends:{type:'boolean',description:'Shorthand for every enabled backend, including backends outside the default search scope, before exclusions. Cheaper than listing ids.'},
+      exclude:{type:'array',items:{type:'string'},description:'Backends to leave out of this call, applied to the default scope, allBackends, or the backends list.'},
+      compact:{type:'boolean',description:'Return only url, title and date per source, dropping snippets. Defaults to the saved preference; pass false to force full sources.'},
+      maxResults:{type:'integer',minimum:1,maximum:50,description:'Upper bound on returned sources for this call.'},
+    },required:['query']},
+    output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>{
+      const result=value as {content?:string;sources?:Array<{title?:string;url:string}>;availableBackends?:string[]};
+      const lines:string[]=[];
+      if(result.content)lines.push(result.content);
+      for(const source of result.sources??[])lines.push(`- ${source.title||source.url} <${source.url}>`);
+      if(result.availableBackends?.length)lines.push(`Also enabled outside the default search scope (request by name): ${result.availableBackends.join(', ')}.`);
+      return [{type:'text',text:lines.join('\n')||'No sources returned.'}];
+    }},
+    execute:async(args:any,exec:{signal:AbortSignal})=>{
+      const result=await engine.search({query:args.query,maxResults:args.maxResults},AbortSignal.any([lifetime.signal,exec.signal]),undefined,{
+        ...(args.allBackends?{backends:'all' as const}:(Array.isArray(args.backends)&&args.backends.length?{backends:args.backends.map(String)}:{})),
+        ...(Array.isArray(args.exclude)&&args.exclude.length?{exclude:args.exclude.map(String)}:{}),
+        ...(typeof args.compact==='boolean'?{compact:args.compact}:{}),
+        ...(args.maxResults?{maxResults:args.maxResults}:{}),
+      });
+      return {...result,defaultBackends:defaultBackendIds(config),availableBackends:availableBackendIds(config)};
+    },
+  }));
   // Page fetching is opt-in at the tool surface: with `tools.webExtract` off the tool is not
   // registered at all, so an agent with a stronger native fetch tool never receives a duplicate.
   // Fetch configuration, credentials, the settings test and the library API stay available.

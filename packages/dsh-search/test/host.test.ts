@@ -78,6 +78,19 @@ test('X conversations have their own tool with a bounded schema',async()=>{const
 
 test('web_search_plus exposes per-call strategy without touching saved config',async()=>{const h=harness();const c=defaultConfig();await apply(h.ctx,c);const tool=h.tool('web_search_plus');assert.ok(tool,'web_search_plus should be registered');const props=(tool as any).parameters.properties;for(const key of['query','backends','allBackends','exclude','compact','maxResults'])assert.ok(key in props,`missing ${key}`);assert.equal(props.mode,undefined,'the backends array is the strategy; there is no mode argument');assert.equal(props.backend,undefined,'a single backend is backends:["id"], not its own argument');assert.deepEqual((tool as any).parameters.required,['query']);assert.deepEqual(h.stored,undefined,'registration must not write configuration');});
 
+test('web_search_plus defaults to the default scope and reports explicit-only channels',async()=>{
+ const h=harness();const c=defaultConfig();c.backends.reddit!.enabled=true;await apply(h.ctx,c);
+ const tool=h.tool('web_search_plus');
+ assert.match(String((tool as any).description),/default search scope/i);
+ assert.match(String((tool as any).parameters.properties.backends.description),/default search scope/i);
+ const value:any=await tool!.execute({query:'hello'},{signal:new AbortController().signal});
+ assert.deepEqual(value.defaultBackends,[]);
+ assert.deepEqual(value.availableBackends,['reddit']);
+ assert.equal(value.outcomes.length,0,'a channel outside the default scope is not called');
+ const rendered=(tool as any).output.render({},value)[0].text;
+ assert.match(rendered,/outside the default search scope.*reddit/i);
+});
+
 test('web_search_plus disappears when the agent switch is off',async()=>{const withTool=harness();await apply(withTool.ctx,defaultConfig());assert.ok(withTool.tool('web_search_plus'));const c=defaultConfig();c.tools.webSearchPlus=false;const without=harness();await apply(without.ctx,c);assert.equal(without.tool('web_search_plus'),undefined,'the tool must not be registered at all');assert.ok(without.tool('search_manage'),'other tools stay registered');});
 
 test('the note tool explains what is missing before it touches the browser',async()=>{const h=harness();const c=defaultConfig();await apply(h.ctx,c);const tool=h.tool('xiaohongshu_note');assert.ok(tool,'the note tool is registered');
@@ -142,6 +155,10 @@ test('backend_status reports what is enabled without returning the configuration
  assert.equal(status.enabled.find((row:any)=>row.id==='brave').credential,'missing');
  assert.equal(status.enabled.find((row:any)=>row.id==='keenable').credential,'not-required');
  assert.equal(status.available,catalog.length-3);
+ assert.deepEqual(status.defaultBackends,['keenable','brave'],'channels stay outside the default scope');
+ assert.deepEqual(status.availableBackends,['xiaohongshu']);
+ assert.equal(status.enabled.find((row:any)=>row.id==='xiaohongshu').defaultSearch,false);
+ assert.match(String(status.text),/explicit-only backends: xiaohongshu/);
  assert.equal(status.provider.isSelf,true);
  assert.ok(status.problems.some((problem:string)=>/brave/.test(problem)),'a missing credential is reported as a problem');
  assert.ok(status.problems.some((problem:string)=>/xiaohongshu/.test(problem)),'a browser backend without a stored endpoint token is reported');

@@ -93,7 +93,9 @@ export function describeBackends(config: ServerConfig, env: NodeJS.ProcessEnv = 
     return {
       id: backend.id,
       title: backend.title,
+      scope: backend.scope,
       enabled: saved?.enabled === true,
+      defaultSearch: saved?.defaultSearch === true,
       mode: saved?.mode,
       modes: backend.modes.map(mode => ({ mode: mode.mode, tier: mode.tier, endpoint: mode.endpoint, limits: mode.limits.en })),
       requiresCredential: saved?.mode !== 'anonymous' && saved?.mode !== 'browser',

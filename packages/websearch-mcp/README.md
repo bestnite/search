@@ -98,7 +98,7 @@ Then ask your agent to search Xiaohongshu or read a full share link copied from 
 
 | Tool | What it does |
 | --- | --- |
-| `web_search` | Search selected backends with `query`. Optional: `backends`, `allBackends`, `exclude`, `compact`, `maxResults`. One backend id searches only that backend; omitting the selection searches every enabled backend. |
+| `web_search` | Search selected backends with `query`. Optional: `backends`, `allBackends`, `exclude`, `compact`, `maxResults`. One backend id searches only that backend; omitting the selection searches the default search scope (enabled backends with `defaultSearch` on), while `allBackends` includes channels such as x, reddit and xiaohongshu. |
 | `reddit_thread` | Read a Reddit post, comments and pictures. |
 | `x_thread` | Read an X post, replies and pictures. Requires the X backend in session mode. |
 | `xiaohongshu_note` | Read a note's text, author, engagement, tags and pictures, with optional comments. Requires the Xiaohongshu backend in browser mode and a configured browser. |

@@ -66,6 +66,10 @@ test('backend descriptions carry mode, tier and credential state', async () => {
   const reddit = rows.find(row => row.id === 'reddit')!;
   assert.equal(reddit.enabled, true);
   assert.equal(reddit.requiresCredential, false, 'it defaults to anonymous');
+  assert.equal(reddit.scope, 'channel', 'the catalog marks Reddit as a channel');
+  assert.equal(reddit.defaultSearch, false, 'a channel does not join the default scope by default');
+  assert.equal(rows.find(row => row.id === 'exa')!.scope, 'web');
+  assert.equal(rows.find(row => row.id === 'exa')!.defaultSearch, true);
   assert.deepEqual((reddit.modes as Array<{ mode: string }>).map(mode => mode.mode), ['anonymous', 'oauth']);
 });
 

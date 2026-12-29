@@ -17,7 +17,7 @@ export const TEXT: Record<string, any> = {
   retry: '重试', cache: '缓存', breaker: '熔断', diagnostics: '诊断记录',
   browser: '共享浏览器', tools: '输出', compactDefault: '默认精简输出（只返回 URL / 标题 / 日期）',
   webSearchPlus: '启用 web_search_plus 兼容字段',
-  enabled: '启用', retryEnabled: '启用重试', statuses: '重试状态码', maxRetries: '最多重试次数',
+  enabled: '启用', defaultSearch: '并入默认搜索', defaultSearchHelp: '关闭后该后端仍可在 backends 中显式指定，但不会参与省略 backends 的默认搜索。', retryEnabled: '启用重试', statuses: '重试状态码', maxRetries: '最多重试次数',
   initialDelay: '初始延迟 (ms)', maxDelay: '最大延迟 (ms)', networkErrors: '网络错误也重试', timeouts: '超时也重试',
   cacheEnabled: '启用缓存', ttl: 'TTL (秒)', maxEntries: '条目上限',
   breakerEnabled: '启用熔断', threshold: '失败阈值', cooldown: '冷却 (ms)',

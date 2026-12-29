@@ -1,6 +1,8 @@
 import {
   SearchEngine,
+  availableBackendIds,
   backendCredentialRef,
+  defaultBackendIds,
   createPageFetchEngine,
   renderPageFetchReport,
   browserCredentialRef,
@@ -119,14 +121,14 @@ export function createTools(
   const searchTool: ToolDefinition = {
     name: 'web_search',
     description:
-      'Search the web through the enabled backends and return citeable sources. The backends array is the whole strategy: one id runs that backend alone, several ids run in parallel, allBackends with exclude is the same choice written as a set, and leaving it out runs every enabled backend. Failures are named instead of being hidden behind an empty result, and the response reports every request that failed. Nothing falls back to another backend, access mode or credential. The response distinguishes enabled, requested, selected and executed backends, reports cache hits and per-backend statistics, and each merged source carries a backends array naming every backend that found it.',
+      'Search the web through the selected backends and return citeable sources. Leaving out backends runs the default search scope: enabled backends with defaultSearch on. Enabled channel backends such as x, reddit or xiaohongshu, or any backend with defaultSearch off, are not part of that default and have to be named explicitly. The backends array is the whole strategy: one id runs that backend alone, several ids run in parallel, allBackends with exclude is the same choice written as a set, and allBackends runs every enabled backend including channels. Failures are named instead of being hidden behind an empty result, and the response reports every request that failed. Nothing falls back to another backend, access mode or credential. The response distinguishes enabled, default, available-by-name, requested, selected and executed backends, reports cache hits and per-backend statistics, and each merged source carries a backends array naming every backend that found it.',
     inputSchema: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Search query.' },
-        backends: { type: 'array', items: { type: 'string' }, description: 'Enabled backend ids to run: one id runs only that backend, several run in parallel. Omit to run every enabled backend.' },
-        allBackends: { type: 'boolean', description: 'Run every enabled backend before exclusions.' },
-        exclude: { type: 'array', items: { type: 'string' }, description: 'Backends to leave out of this call, applied to allBackends or to the backends list.' },
+        backends: { type: 'array', items: { type: 'string' }, description: 'Enabled backend ids to run: one id runs only that backend, several run in parallel. Omit to run the default search scope; name an explicit-only backend here to include it.' },
+        allBackends: { type: 'boolean', description: 'Run every enabled backend, including backends outside the default search scope, before exclusions.' },
+        exclude: { type: 'array', items: { type: 'string' }, description: 'Backends to leave out of this call, applied to the default scope, allBackends, or the backends list.' },
         compact: { type: 'boolean', description: 'Return only URL, title and date per source, dropping snippets.' },
         maxResults: { type: 'integer', minimum: 1, maximum: 50, description: 'Upper bound on returned sources.' },
       },
@@ -151,7 +153,9 @@ export function createTools(
         truncated: result.truncated,
         report: result.content,
         enabledBackends: enabledBackendIds(config),
-        requestedBackends: overrides.backends ?? 'all',
+        defaultBackends: defaultBackendIds(config.search),
+        availableBackends: availableBackendIds(config.search),
+        requestedBackends: overrides.backends ?? 'default',
         selectedBackends,
         // A selected backend can fail before sending a request; cache hits send none at all.
         executedBackends: result.cached ? [] : result.outcomes.filter(outcome => outcome.attempts > 0).map(outcome => outcome.backend),

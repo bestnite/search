@@ -5,8 +5,10 @@
  */
 export { catalog } from './catalog.js';
 export {
+  availableBackendIds,
   backendCredentialRef,
   browserCredentialRef,
+  defaultBackendIds,
   defaultConfig,
   defaultFetchBackendConfig,
   defaultFetchRoutes,

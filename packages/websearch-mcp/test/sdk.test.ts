@@ -139,7 +139,7 @@ test('optional search strategy survives MCP validation and the response reports 
     }], 'optional selection must not be stripped by the SDK schema');
     assert.deepEqual(called.result.structuredContent, {
       sources, truncated: false, report: 'a report',
-      enabledBackends: ['exa', 'searxng', 'reddit'], requestedBackends: ['exa', 'reddit'],
+      enabledBackends: ['exa', 'searxng', 'reddit'], defaultBackends: ['exa', 'searxng'], availableBackends: ['reddit'], requestedBackends: ['exa', 'reddit'],
       selectedBackends: ['exa', 'reddit'], executedBackends: ['exa', 'reddit'], backends: ['exa', 'reddit'], cached: false,
       backendStats: [
         { backend: 'exa', ok: true, attempts: 2, sourceCount: 1 },

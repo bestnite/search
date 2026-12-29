@@ -45,6 +45,8 @@ test('web_search passes all plus exclusions through and distinguishes enabled fr
   assert.equal(overrides.compact, true);
   assert.equal(overrides.maxResults, 5);
   assert.deepEqual(value.enabledBackends, ['exa', 'reddit']);
+  assert.deepEqual(value.defaultBackends, ['exa']);
+  assert.deepEqual(value.availableBackends, ['reddit']);
   assert.equal(value.requestedBackends, 'all');
   assert.deepEqual(value.selectedBackends, ['exa']);
   assert.deepEqual(value.executedBackends, ['exa']);
@@ -63,13 +65,15 @@ test('an explicit backend array wins over allBackends and preserves exclusions',
   assert.deepEqual(value.selectedBackends, ['exa']);
 });
 
-test('omitted selection and allBackends false both report the default all request', async () => {
+test('omitted selection and allBackends false both report the default scope request', async () => {
   const { engine, seen } = stubEngine();
   const search = createTools(configWith(['exa', 'reddit']), identity, engine).find(tool => tool.name === 'web_search')!;
   for (const args of [{ query: 'cordis' }, { query: 'cordis', allBackends: false }]) {
     const value = await search.call(args, new AbortController().signal) as Record<string, unknown>;
-    assert.equal(value.requestedBackends, 'all');
+    assert.equal(value.requestedBackends, 'default');
     assert.deepEqual(value.enabledBackends, ['exa', 'reddit']);
+    assert.deepEqual(value.defaultBackends, ['exa'], 'reddit is a channel and stays outside the default scope');
+    assert.deepEqual(value.availableBackends, ['reddit'], 'enabled channels are reported for explicit discovery');
     assert.deepEqual(value.selectedBackends, ['exa'], 'selection is taken from outcomes, not inferred from the request');
   }
   assert.ok(seen.every(call => (call.overrides as Record<string, unknown>).backends === undefined));
@@ -195,6 +199,7 @@ test('tool schemas stay honest about their bounds', () => {
   assert.equal(search.properties.mode, undefined, 'the backends array is the strategy, so there is no mode argument');
   assert.equal(search.properties.backend, undefined, 'one backend is backends:["id"], not its own argument');
   assert.match(String(search.properties.backends!.description), /several run in parallel/);
+  assert.match(String(search.properties.backends!.description), /default search scope/);
   const thread = tools.find(tool => tool.name === 'reddit_thread')!.inputSchema as { properties: Record<string, { maximum?: number }> };
   assert.equal(thread.properties.depth!.maximum, 8);
   assert.equal(thread.properties.limit!.maximum, 500);

@@ -11,6 +11,7 @@ import {
   OptionField,
   ResultBox,
   SwitchControl,
+  SwitchField,
 } from '../components/controls';
 import { PageHeader } from '../components/Layout';
 import { local, t } from '../text';
@@ -104,6 +105,11 @@ function BackendCard({ definition }: { definition: BackendDefinition }) {
       </div>
       {open ? (
         <div className="backend-body">
+          <SwitchField
+            path={`backends.${definition.id}.defaultSearch`}
+            label={t('defaultSearch')}
+            hint={t('defaultSearchHelp')}
+          />
           <BoundSelect
             path={`backends.${definition.id}.mode`}
             label={t('mode')}
