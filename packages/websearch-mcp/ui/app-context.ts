@@ -24,8 +24,6 @@ export interface AppContextValue {
   setResult(id: string, result: TestResult): void;
   openKeys: Set<string>;
   setOpenKeys(update: (previous: Set<string>) => Set<string>): void;
-  closedKeys: Set<string>;
-  setClosedKeys(update: (previous: Set<string>) => Set<string>): void;
   fetchUrl: string;
   setFetchUrl(value: string): void;
   fetchFormat: 'markdown' | 'html';

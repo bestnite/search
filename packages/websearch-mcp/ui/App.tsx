@@ -110,7 +110,6 @@ export function App() {
   const [probeQuery, setProbeQuery] = useState('');
   const [results, setResults] = useState<Record<string, TestResult>>({});
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
-  const [closedKeys, setClosedKeys] = useState<Set<string>>(() => new Set());
   const [fetchUrl, setFetchUrl] = useState('');
   const [fetchFormat, setFetchFormat] = useState<'markdown' | 'html'>('markdown');
   const [fetchResult, setFetchResult] = useState<FetchTestResult | null>(null);
@@ -301,8 +300,6 @@ export function App() {
     setResult: (id, result) => setResults(previous => ({ ...previous, [id]: result })),
     openKeys,
     setOpenKeys,
-    closedKeys,
-    setClosedKeys,
     fetchUrl,
     setFetchUrl,
     fetchFormat,

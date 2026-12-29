@@ -49,7 +49,7 @@ function BackendCard({ definition }: { definition: BackendDefinition }) {
   const mode = definition.modes.find(item => item.mode === backend.mode) ?? definition.modes[0];
   const cardKey = `card:${definition.id}`;
   const enabled = backend.enabled === true;
-  const open = app.openKeys.has(cardKey) || (enabled && !app.closedKeys.has(cardKey));
+  const open = app.openKeys.has(cardKey);
   const result = app.results[definition.id];
   const credentialRef = credential.ref || `DSH_SEARCH_${definition.id.replaceAll('-', '_').toUpperCase()}_KEY`;
 
@@ -58,12 +58,6 @@ function BackendCard({ definition }: { definition: BackendDefinition }) {
       const next = new Set(previous);
       if (open) next.delete(cardKey);
       else next.add(cardKey);
-      return next;
-    });
-    app.setClosedKeys(previous => {
-      const next = new Set(previous);
-      if (open) next.add(cardKey);
-      else next.delete(cardKey);
       return next;
     });
   }
