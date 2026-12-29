@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { networkInterfaces } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catalog, createPageFetchEngine, renderPageFetchReport, SearchEngine } from '@nite07/search-core';
+import { BROWSER_VERIFICATION_TIMEOUT_MS, BrowserVerificationAborted, browserCredentialRef, catalog, createPageFetchEngine, renderPageFetchReport, SearchEngine, verifyBrowserEndpoint } from '@nite07/search-core';
+import type { VerificationConnect } from '@nite07/search-core';
 import { credentialResolver, loadConfig } from '../config.js';
 import { renderPage } from './page.js';
 import { FailureLimiter, SessionStore, SESSION_COOKIE, cookieValue, sessionCookie } from './session.js';
@@ -18,6 +19,8 @@ export interface UiOptions {
   token?: string;
   version: string;
   log: (message: string) => void;
+  /** Injectable browser transport for tests; production attaches to the configured Playwright server. */
+  browserConnect?: VerificationConnect;
 }
 
 export interface UiHandle {
@@ -255,6 +258,38 @@ export async function startUi(options: UiOptions): Promise<UiHandle> {
       });
       settings.log(`credential ${scope === 'browser' ? 'browser' : String(body.id)} ${body.remove === true ? 'removed' : 'saved'} from the page`);
       return json(response, 200, { saved: true, revision: saved.revision, state: saved.state });
+    }
+    if (url.pathname === '/api/browser-test' && method === 'POST') {
+      const body = (await readJson(request)) as Record<string, unknown>;
+      const config = await loadConfig({ configPath: settings.configPath });
+      const endpoint = typeof body.endpoint === 'string'
+        ? body.endpoint.trim()
+        : config.search.browser.endpoint.trim();
+      try {
+        // User-triggered only: one bounded attach proves the endpoint and stored token without
+        // navigating or echoing the token. The log records only the outcome and its code.
+        const check = await verifyBrowserEndpoint(endpoint, {
+          resolveToken: () => credentialResolver(config)(browserCredentialRef()),
+          timeoutMs: BROWSER_VERIFICATION_TIMEOUT_MS,
+          ...(settings.browserConnect ? { connect: settings.browserConnect } : {}),
+          signal: AbortSignal.timeout(BROWSER_VERIFICATION_TIMEOUT_MS + 5_000),
+        });
+        settings.log(`browser test: ${check.ok ? 'ok' : `failed ${check.code ?? 'unknown'}`} in ${check.durationMs}ms`);
+        return json(response, 200, check);
+      } catch (error) {
+        if (error instanceof BrowserVerificationAborted) {
+          settings.log('browser test: cancelled');
+          return json(response, 200, { endpoint, ok: false, code: 'browser.cancelled', durationMs: 0 });
+        }
+        settings.log('browser test: failed connectFailed');
+        return json(response, 200, {
+          endpoint,
+          ok: false,
+          code: 'browser.connectFailed',
+          durationMs: 0,
+          detail: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+        });
+      }
     }
     if (url.pathname === '/api/fetch-test' && method === 'POST') {
       const body = (await readJson(request)) as Record<string, unknown>;

@@ -4,6 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultConfig } from '@nite07/search-core';
+import type { VerificationConnect } from '@nite07/search-core';
 import { startUi } from '../src/ui/server.js';
 import { SESSION_COOKIE } from '../src/ui/session.js';
 
@@ -17,10 +18,16 @@ interface Harness {
   close(): Promise<void>;
 }
 
-async function harness(): Promise<Harness> {
+interface HarnessOptions {
+  search?: ReturnType<typeof defaultConfig>;
+  credentials?: Record<string, string>;
+  browserConnect?: VerificationConnect;
+}
+
+async function harness(options: HarnessOptions = {}): Promise<Harness> {
   const directory = await mkdtemp(join(tmpdir(), 'wsm-server-'));
   const configPath = join(directory, 'config.json');
-  await writeFile(configPath, `${JSON.stringify({ search: defaultConfig(), credentials: { exa: 'file-secret' }, compactByDefault: false }, null, 2)}\n`);
+  await writeFile(configPath, `${JSON.stringify({ search: options.search ?? defaultConfig(), credentials: options.credentials ?? { exa: 'file-secret' }, compactByDefault: false }, null, 2)}\n`);
   const ui = await startUi({
     configPath,
     host: '127.0.0.1',
@@ -28,6 +35,7 @@ async function harness(): Promise<Harness> {
     token: TEST_TOKEN,
     version: '0.0.0-test',
     log: () => undefined,
+    ...(options.browserConnect ? { browserConnect: options.browserConnect } : {}),
   });
   const base = `http://127.0.0.1:${ui.port}`;
   const login = await fetch(`${base}/?token=${encodeURIComponent(ui.token ?? '')}`, { redirect: 'manual' });
@@ -228,6 +236,95 @@ test('the built page references hashed local assets and serves them with long ca
     assert.equal((await fetch(`${h.base}/assets/does-not-exist.js`, { headers: { Cookie: h.cookie } })).status, 404);
     assert.equal((await fetch(`${h.base}/assets/..%2Fpage.html`, { headers: { Cookie: h.cookie } })).status, 404);
     assert.equal((await fetch(`${h.base}/assets/..%2F..%2Fpackage.json`, { headers: { Cookie: h.cookie } })).status, 404);
+  } finally {
+    await h.close();
+  }
+});
+
+
+test('browser test checks saved and draft endpoints with the stored token and never returns it', async () => {
+  const search = defaultConfig();
+  search.browser.endpoint = 'ws://127.0.0.1:3030/ws';
+  const seen: Array<{ endpoint: string; headers?: Record<string, string> }> = [];
+  let contexts = 0;
+  let contextsClosed = 0;
+  let browsersClosed = 0;
+  const connect: VerificationConnect = async (endpoint, options) => {
+    seen.push({ endpoint, ...(options.headers ? { headers: options.headers } : {}) });
+    return {
+      async newContext() {
+        contexts += 1;
+        return { close: async () => { contextsClosed += 1; } };
+      },
+      async close() { browsersClosed += 1; },
+    };
+  };
+  const h = await harness({ search, credentials: { browser: 'BROWSER-SECRET' }, browserConnect: connect });
+  try {
+    const post = (body: unknown) => fetch(`${h.base}/api/browser-test`, {
+      method: 'POST',
+      headers: { Cookie: h.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const missing = await (await post({ endpoint: '   ' })).json() as Record<string, unknown>;
+    assert.equal(missing.ok, false);
+    assert.equal(missing.code, 'browser.endpoint.missing');
+    const invalid = await (await post({ endpoint: 'http://example.test/ws' })).json() as Record<string, unknown>;
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.code, 'browser.endpoint.invalid');
+    assert.equal(seen.length, 0, 'invalid input never opens a connection');
+
+    const savedResponse = await post({});
+    const savedText = await savedResponse.clone().text();
+    const saved = savedResponse.ok ? await savedResponse.json() as Record<string, unknown> : {};
+    assert.equal(savedResponse.status, 200);
+    assert.equal(saved.ok, true);
+    assert.equal(saved.endpoint, 'ws://127.0.0.1:3030/ws', 'omitting endpoint falls back to the saved browser endpoint');
+    assert.equal(savedText.includes('BROWSER-SECRET'), false, 'the token never travels back to the page');
+    assert.deepEqual(seen[0]?.headers, { authorization: 'Bearer BROWSER-SECRET' });
+    assert.equal(contexts, 1);
+    assert.equal(contextsClosed, 1);
+    assert.equal(browsersClosed, 1);
+
+    const draft = await (await post({ endpoint: 'ws://127.0.0.1:4040/ws' })).json() as Record<string, unknown>;
+    assert.equal(draft.ok, true);
+    assert.equal(draft.endpoint, 'ws://127.0.0.1:4040/ws', 'a draft endpoint can be tested before saving');
+    assert.equal(seen[1]?.endpoint, 'ws://127.0.0.1:4040/ws');
+  } finally {
+    await h.close();
+  }
+});
+
+test('browser test reports auth rejection and unreachable endpoints without echoing tokens', async () => {
+  const connect: VerificationConnect = async endpoint => {
+    if (endpoint.endsWith('/auth')) throw new Error('401 Unauthorized');
+    throw new Error('connect ECONNREFUSED 127.0.0.1:3030');
+  };
+  const h = await harness({ credentials: { browser: 'BROWSER-SECRET' }, browserConnect: connect });
+  try {
+    const post = async (endpoint: string) => {
+      const response = await fetch(`${h.base}/api/browser-test`, {
+        method: 'POST',
+        headers: { Cookie: h.cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint }),
+      });
+      return { status: response.status, text: await response.text() };
+    };
+    const auth = await post('ws://127.0.0.1:3030/auth');
+    assert.equal(auth.status, 200);
+    assert.equal(auth.text.includes('BROWSER-SECRET'), false);
+    const authBody = JSON.parse(auth.text) as Record<string, unknown>;
+    assert.equal(authBody.ok, false);
+    assert.equal(authBody.code, 'browser.authRejected');
+    assert.equal(authBody.detail, 'The endpoint rejected the stored token.');
+
+    const unreachable = await post('ws://127.0.0.1:3030/down');
+    assert.equal(unreachable.status, 200);
+    assert.equal(unreachable.text.includes('BROWSER-SECRET'), false);
+    const unreachableBody = JSON.parse(unreachable.text) as Record<string, unknown>;
+    assert.equal(unreachableBody.ok, false);
+    assert.equal(unreachableBody.code, 'browser.unreachable');
   } finally {
     await h.close();
   }
